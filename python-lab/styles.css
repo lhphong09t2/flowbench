@@ -213,8 +213,8 @@ html, body {
   padding: 18px 10px 18px 0;
   text-align: right;
   font-family: var(--mono);
-  font-size: 15px;
-  line-height: 30px;
+  font-size: 16px;
+  line-height: 32px;
   color: #475569;
   user-select: none;
   pointer-events: none;
@@ -226,33 +226,66 @@ html, body {
   left: 48px;
   right: 0;
   top: 18px;
-  height: 30px;
+  height: 32px;
   background: rgba(56, 189, 248, 0.10);
   border-left: 2px solid rgba(56, 189, 248, 0.78);
   pointer-events: none;
   z-index: 1;
   will-change: transform;
 }
+.editor-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+}
+.code-highlight,
+#code-editor {
+  font-family: var(--mono);
+  font-size: 20px;
+  line-height: 32px;
+  letter-spacing: 0;
+  font-variant-ligatures: none;
+  padding: 18px 20px;
+  white-space: pre;
+  tab-size: 4;
+}
+.code-highlight {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  margin: 0;
+  border: 0;
+  color: #e2e8f0;
+  pointer-events: none;
+  overflow: hidden;
+  user-select: none;
+}
+.code-highlight .tok-kw { color: #c084fc; font-weight: 600; }
+.code-highlight .tok-bi { color: #38bdf8; }
+.code-highlight .tok-str { color: #34d399; }
+.code-highlight .tok-num { color: #fb923c; }
+.code-highlight .tok-com { color: #64748b; font-style: italic; }
+.code-highlight .tok-op { color: #94a3b8; }
 #code-editor {
   position: relative;
-  z-index: 2;
+  z-index: 3;
   flex: 1;
   width: 100%;
   min-height: 360px;
   background: transparent;
-  color: #e2e8f0;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
   caret-color: #38bdf8;
   border: 0;
-  padding: 18px 20px;
-  font-family: var(--mono);
-  font-size: 19px;
-  line-height: 30px;
-  white-space: pre;
   overflow-x: auto;
   overflow-y: auto;
   resize: none;
   outline: none;
-  tab-size: 4;
+}
+#code-editor::selection {
+  background: rgba(56, 189, 248, 0.28);
 }
 .right-col {
   display: flex;
@@ -443,19 +476,22 @@ body.portrait-9x16 .editor-shell { min-height: 316px; }
 body.portrait-9x16 .gutter-clip { width: 40px; }
 body.portrait-9x16 .line-gutter {
   padding: 10px 8px 10px 0;
-  font-size: 13.5px;
-  line-height: 26px;
+  font-size: 14px;
+  line-height: 28px;
 }
 body.portrait-9x16 .active-line-bar {
   left: 40px;
   top: 10px;
-  height: 26px;
+  height: 28px;
+}
+body.portrait-9x16 .code-highlight,
+body.portrait-9x16 #code-editor {
+  padding: 10px 14px;
+  font-size: 18px;
+  line-height: 28px;
 }
 body.portrait-9x16 #code-editor {
   min-height: 316px;
-  padding: 10px 14px;
-  font-size: 17px;
-  line-height: 26px;
 }
 body.portrait-9x16 #stdin-box {
   height: 76px;

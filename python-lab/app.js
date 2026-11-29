@@ -10,8 +10,70 @@
   const pickerEl = document.getElementById("lesson-picker");
   const stageTabsEl = document.getElementById("stage-tabs");
   const editorEl = document.getElementById("code-editor");
+  const highlightEl = document.getElementById("code-highlight");
   const gutterEl = document.getElementById("line-gutter");
   const activeLineEl = document.getElementById("active-line-bar");
+
+  const PY_KEYWORDS = new Set([
+    "False", "None", "True", "and", "as", "assert", "async", "await", "break",
+    "class", "continue", "def", "del", "elif", "else", "except", "finally",
+    "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal",
+    "not", "or", "pass", "raise", "return", "try", "while", "with", "yield",
+  ]);
+  const PY_BUILTINS = new Set([
+    "print", "input", "int", "float", "str", "bool", "len", "range", "type",
+    "list", "dict", "set", "tuple", "round", "sum", "min", "max", "abs",
+    "enumerate", "zip", "sorted", "open",
+  ]);
+  const PY_TOKEN_RE = /#[^\n]*|[fFrRbBuU]{0,2}(?:"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\b(?:0[xXbBoO][0-9a-fA-F_]+|\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?)\b|\b[A-Za-z_][A-Za-z0-9_]*\b|[=+\-*/%<>!&|^~]+/g;
+
+  function renderSyntaxHighlight(src) {
+    if (!highlightEl || typeof document.createElement !== "function") return;
+    highlightEl.textContent = "";
+    const text = String(src || "");
+    const frag = typeof document.createDocumentFragment === "function" ? document.createDocumentFragment() : highlightEl;
+    let cursor = 0;
+    PY_TOKEN_RE.lastIndex = 0;
+    let m;
+    while ((m = PY_TOKEN_RE.exec(text)) !== null) {
+      if (m.index > cursor) {
+        frag.appendChild(document.createTextNode(text.slice(cursor, m.index)));
+      }
+      const tok = m[0];
+      let cls = "";
+      if (tok[0] === "#") {
+        cls = "tok-com";
+      } else if (/^[fFrRbBuU]{0,2}["']/.test(tok)) {
+        cls = "tok-str";
+      } else if (/^\d/.test(tok)) {
+        cls = "tok-num";
+      } else if (PY_KEYWORDS.has(tok)) {
+        cls = "tok-kw";
+      } else if (PY_BUILTINS.has(tok)) {
+        cls = "tok-bi";
+      } else if (/^[=+\-*/%<>!&|^~]+$/.test(tok)) {
+        cls = "tok-op";
+      }
+      if (cls) {
+        const span = document.createElement("span");
+        span.className = cls;
+        span.textContent = tok;
+        frag.appendChild(span);
+      } else {
+        frag.appendChild(document.createTextNode(tok));
+      }
+      cursor = m.index + tok.length;
+    }
+    if (cursor < text.length) {
+      frag.appendChild(document.createTextNode(text.slice(cursor)));
+    }
+    if (text.endsWith("\n")) {
+      frag.appendChild(document.createTextNode(" "));
+    }
+    if (frag !== highlightEl) {
+      highlightEl.appendChild(frag);
+    }
+  }
   const stdinEl = document.getElementById("stdin-box");
   const outputEl = document.getElementById("output-console");
   const timingEl = document.getElementById("exec-timing");
@@ -64,9 +126,15 @@
   let consoleFlashTimer = null;
   let runPressTimer = null;
 
+  let lastHighlightedSrc = null;
+
   function syncEditorChrome() {
     if (!editorEl) return;
     const val = String(editorEl.value || "");
+    if (val !== lastHighlightedSrc) {
+      lastHighlightedSrc = val;
+      renderSyntaxHighlight(val);
+    }
     const lineCount = Math.max(1, val.split("\n").length);
     if (gutterEl) {
       const nums = [];
@@ -75,12 +143,17 @@
     }
     const selPos = typeof editorEl.selectionStart === "number" ? editorEl.selectionStart : val.length;
     const activeIdx = Math.max(0, val.slice(0, selPos).split("\n").length - 1);
-    let lineH = document.body && document.body.classList && document.body.classList.contains("portrait-9x16") ? 26 : 30;
+    let lineH = document.body && document.body.classList && document.body.classList.contains("portrait-9x16") ? 28 : 32;
     if (typeof window.getComputedStyle === "function") {
       const parsedLh = parseFloat(window.getComputedStyle(editorEl).lineHeight);
       if (parsedLh > 0) lineH = parsedLh;
     }
     const scrollY = typeof editorEl.scrollTop === "number" ? editorEl.scrollTop : 0;
+    const scrollX = typeof editorEl.scrollLeft === "number" ? editorEl.scrollLeft : 0;
+    if (highlightEl) {
+      highlightEl.scrollTop = scrollY;
+      highlightEl.scrollLeft = scrollX;
+    }
     if (gutterEl && gutterEl.style) {
       gutterEl.style.transform = "translateY(" + (-scrollY) + "px)";
     }
@@ -263,8 +336,13 @@
   });
 
   const initialLesson = normalizeLessonKey(params.get("lesson"));
-  const rawStage = parseInt(params.get("stage") || "0", 10);
-  const initialStage = Number.isFinite(rawStage) && rawStage >= 0 && rawStage < 10 ? rawStage : 0;
+  const rawStageParam = String(params.get("stage") || "").trim();
+  const initialStages = (LESSONS[initialLesson] && LESSONS[initialLesson].stages) || [];
+  const namedStageIdx = rawStageParam ? initialStages.findIndex((s) => s.id === rawStageParam) : -1;
+  const parsedStageIdx = parseInt(rawStageParam || "0", 10);
+  const initialStage = namedStageIdx >= 0
+    ? namedStageIdx
+    : (Number.isFinite(parsedStageIdx) && parsedStageIdx >= 0 && parsedStageIdx < initialStages.length ? parsedStageIdx : 0);
   pickerEl.value = initialLesson;
   loadStage(initialLesson, initialStage);
   spawnWorker();
