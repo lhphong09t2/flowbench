@@ -2,8 +2,14 @@
   "use strict";
   const LESSONS = window.FLOWBENCH_LESSONS || {};
   const LESSON_KEY_RE = /^(?:0?[1-9]|1[0-9]|20)$/;
+  const WATCHDOG_TIMEOUT_MS = 8000;
+  const DRAFT_STORAGE_PREFIX = "flowbench_weblab_draft_v1:";
   const params = new URLSearchParams(window.location.search);
-  if (params.get("aspect") === "9x16") {
+  const isDeterministicMode = params.get("capture") === "1" || params.get("clean") === "1";
+  if (params.get("capture") === "1" && document.body && document.body.classList) {
+    document.body.classList.add("capture-mode");
+  }
+  if (params.get("aspect") === "9x16" && document.body && document.body.classList) {
     document.body.classList.add("portrait-9x16");
   }
 
@@ -16,16 +22,17 @@
 
   const PY_KEYWORDS = new Set([
     "False", "None", "True", "and", "as", "assert", "async", "await", "break",
-    "class", "continue", "def", "del", "elif", "else", "except", "finally",
-    "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal",
-    "not", "or", "pass", "raise", "return", "try", "while", "with", "yield",
+    "case", "class", "continue", "def", "del", "elif", "else", "except", "finally",
+    "for", "from", "global", "if", "import", "in", "is", "lambda", "match",
+    "nonlocal", "not", "or", "pass", "raise", "return", "try", "while", "with",
+    "yield",
   ]);
   const PY_BUILTINS = new Set([
     "print", "input", "int", "float", "str", "bool", "len", "range", "type",
     "list", "dict", "set", "tuple", "round", "sum", "min", "max", "abs",
     "enumerate", "zip", "sorted", "open",
   ]);
-  const PY_TOKEN_RE = /#[^\n]*|[fFrRbBuU]{0,2}(?:"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\b(?:0[xXbBoO][0-9a-fA-F_]+|\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?)\b|\b[A-Za-z_][A-Za-z0-9_]*\b|[=+\-*/%<>!&|^~]+/g;
+  const PY_TOKEN_RE = /#[^\n]*|(?:[fF][rR]?|[rR][fF])(?:"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n{]|\{[^}\n]*\}|\{(?![^}\n]*\}))*"|'(?:\\.|[^'\\\n{]|\{[^}\n]*\}|\{(?![^}\n]*\}))*')|[rRbBuU]{0,2}(?:"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\b0[xXbBoO][0-9a-fA-F_]+\b|(?:\b\d+(?:_\d+)*(?:\.\d*(?:_\d+)*)?|\.\d+(?:_\d+)*)(?:[eE][+-]?\d+(?:_\d+)*)?[jJ]?\b|\b[A-Za-z_][A-Za-z0-9_]*\b|[=+\-*/%<>!&|^~]+/g;
 
   function renderSyntaxHighlight(src) {
     if (!highlightEl || typeof document.createElement !== "function") return;
@@ -45,7 +52,7 @@
         cls = "tok-com";
       } else if (/^[fFrRbBuU]{0,2}["']/.test(tok)) {
         cls = "tok-str";
-      } else if (/^\d/.test(tok)) {
+      } else if (/^(?:\d|\.\d)/.test(tok)) {
         cls = "tok-num";
       } else if (PY_KEYWORDS.has(tok)) {
         cls = "tok-kw";
@@ -83,6 +90,12 @@
   const runBtn = document.getElementById("run-btn");
   const stopBtn = document.getElementById("stop-btn");
   const resetBtn = document.getElementById("reset-btn");
+  const resetStageBtn = document.getElementById("reset-stage-btn");
+  const moduleTitleEl = document.getElementById("module-title-badge");
+  const quizToggleBtn = document.getElementById("quiz-toggle-btn");
+  const quizBannerEl = document.getElementById("quiz-prompt-banner");
+  const quizPromptTextEl = document.getElementById("quiz-prompt-text");
+  const challengeBadgeEl = document.getElementById("challenge-status-badge");
   const docsBtn = document.getElementById("toggle-docs-btn");
   const docsDrawer = document.getElementById("docs-drawer");
   const docsRefListEl = document.getElementById("docs-ref-list");
@@ -125,8 +138,61 @@
   let copyFlashTimer = null;
   let consoleFlashTimer = null;
   let runPressTimer = null;
+  let runWatchdogTimer = null;
 
   let lastHighlightedSrc = null;
+
+  function clearRunWatchdog() {
+    if (runWatchdogTimer) {
+      clearTimeout(runWatchdogTimer);
+      runWatchdogTimer = null;
+    }
+  }
+
+  function normalizeStdout(raw) {
+    return String(raw || "")
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .map((line) => line.replace(/[ \t]+$/g, ""))
+      .join("\n")
+      .trim();
+  }
+
+  function getCurrentExpectedStdout() {
+    const lesson = LESSONS[currentLessonKey];
+    if (!lesson) return "";
+    const st = (lesson.stages || [])[currentStageIdx];
+    const stageExp = st && typeof st.expectedStdout === "string" ? st.expectedStdout : "";
+    return stageExp || String(lesson.expectedStdout || "");
+  }
+
+  function updateChallengeBadge(state, label) {
+    if (!challengeBadgeEl) return;
+    challengeBadgeEl.classList.remove("is-hidden", "is-pending", "is-passed", "is-mismatch");
+    if (state === "hidden") {
+      challengeBadgeEl.classList.add("is-hidden");
+      challengeBadgeEl.textContent = "";
+      return;
+    }
+    challengeBadgeEl.classList.add("is-" + state);
+    challengeBadgeEl.textContent = label;
+  }
+
+  function getDraftStorageKey(lessonKey, stageIdx) {
+    const lesson = LESSONS[lessonKey];
+    const lid = (lesson && lesson.lessonId) || ("lesson_" + lessonKey);
+    return DRAFT_STORAGE_PREFIX + lid + ":" + String(stageIdx);
+  }
+
+  function saveStageDraft() {
+    if (isDeterministicMode || !editorEl || typeof window.localStorage === "undefined") return;
+    try {
+      window.localStorage.setItem(
+        getDraftStorageKey(currentLessonKey, currentStageIdx),
+        String(editorEl.value || "")
+      );
+    } catch (_e) {}
+  }
 
   function syncEditorChrome() {
     if (!editorEl) return;
@@ -171,9 +237,11 @@
   }
 
   function spawnWorker() {
+    clearRunWatchdog();
     if (worker) {
       try { worker.terminate(); } catch (_e) {}
     }
+    if (runBtn) runBtn.disabled = false;
     statusEl.classList.remove("ready");
     statusEl.textContent = "Initializing Python 3.12...";
     worker = new Worker("./worker.js");
@@ -186,20 +254,30 @@
       }
       if (d.type === "result") {
         if (Number(d.runId) !== runSeq) return;
+        clearRunWatchdog();
+        if (runBtn) runBtn.disabled = false;
         const elapsedStr = String(d.elapsedMs || 0) + " ms";
         const outTxt = String(d.stdout || "");
         const errTxt = String(d.stderr || "");
+        const expected = getCurrentExpectedStdout();
         if (d.ok) {
           timingEl.classList.remove("is-err");
           timingEl.classList.add("is-ok");
           timingEl.textContent = "\u2713 " + elapsedStr;
-          outputEl.classList.remove("has-error");
+          outputEl.classList.remove("flash-ok", "has-error");
           outputEl.classList.add("flash-ok");
           if (consoleFlashTimer) clearTimeout(consoleFlashTimer);
           consoleFlashTimer = setTimeout(() => {
             outputEl.classList.remove("flash-ok");
           }, 420);
           outputEl.textContent = outTxt || "(Program finished with zero printed output)";
+          if (expected) {
+            if (normalizeStdout(outTxt) === normalizeStdout(expected)) {
+              updateChallengeBadge("passed", "\u2713 Challenge Passed");
+            } else {
+              updateChallengeBadge("mismatch", "Output differs from target");
+            }
+          }
         } else {
           timingEl.classList.remove("is-ok");
           timingEl.classList.add("is-err");
@@ -207,10 +285,15 @@
           outputEl.classList.remove("flash-ok");
           outputEl.classList.add("has-error");
           outputEl.textContent = (outTxt ? outTxt + "\n\n" : "") + errTxt;
+          if (expected) {
+            updateChallengeBadge("mismatch", "Check Failed");
+          }
         }
       }
     };
     worker.onerror = (err) => {
+      clearRunWatchdog();
+      if (runBtn) runBtn.disabled = false;
       statusEl.classList.remove("ready");
       statusEl.textContent = "Worker error (click Stop Loop to reset)";
       outputEl.classList.add("has-error");
@@ -295,17 +378,53 @@
     guideEl.append(b1, s1, b2, s2);
   }
 
+  function renderLessonContext(lesson, stage) {
+    if (moduleTitleEl) {
+      moduleTitleEl.textContent = String(lesson.moduleTitle || ("Lesson " + currentLessonKey));
+    }
+    const quizText = String((stage && stage.quizPrompt) || lesson.quizPrompt || "").trim();
+    if (quizPromptTextEl) {
+      quizPromptTextEl.textContent = quizText;
+    }
+    if (quizBannerEl && quizToggleBtn) {
+      const startCollapsed = isDeterministicMode || params.get("aspect") === "9x16" || !quizText;
+      quizBannerEl.classList.toggle("collapsed", startCollapsed);
+      if (typeof quizToggleBtn.setAttribute === "function") {
+        quizToggleBtn.setAttribute("aria-expanded", startCollapsed ? "false" : "true");
+      }
+      quizToggleBtn.hidden = !quizText;
+    }
+    const expected = getCurrentExpectedStdout();
+    if (expected) {
+      updateChallengeBadge("pending", "Target Output Check");
+    } else {
+      updateChallengeBadge("hidden", "");
+    }
+  }
+
   function loadStage(lessonKey, stageIdx) {
     const lesson = LESSONS[lessonKey];
     if (!lesson) return;
+    const hadInflightRun = Boolean(runWatchdogTimer || (runBtn && runBtn.disabled));
+    clearRunWatchdog();
     runSeq += 1;
+    if (hadInflightRun) {
+      spawnWorker();
+    }
+    if (runBtn) runBtn.disabled = false;
     const stages = lesson.stages || [];
     const idx = Math.max(0, Math.min(stages.length - 1, stageIdx));
     currentLessonKey = lessonKey;
     currentStageIdx = idx;
     const st = stages[idx];
     filenameEl.textContent = "lesson_" + lessonKey + ".py";
-    editorEl.value = st.code;
+    let restoredCode = null;
+    if (!isDeterministicMode && typeof window.localStorage !== "undefined") {
+      try {
+        restoredCode = window.localStorage.getItem(getDraftStorageKey(lessonKey, idx));
+      } catch (_e) {}
+    }
+    editorEl.value = typeof restoredCode === "string" ? restoredCode : st.code;
     if (typeof editorEl.scrollTop === "number") editorEl.scrollTop = 0;
     stdinEl.value = st.stdin || "";
     timingEl.classList.remove("is-ok", "is-err");
@@ -324,8 +443,18 @@
       b.addEventListener("click", () => loadStage(lessonKey, i));
       stageTabsEl.appendChild(b);
     });
+    renderLessonContext(lesson, st);
     renderGuide(lesson);
     renderDocsDrawer(lessonKey, lesson, st);
+  }
+
+  function resetCurrentStage() {
+    if (!isDeterministicMode && typeof window.localStorage !== "undefined") {
+      try {
+        window.localStorage.removeItem(getDraftStorageKey(currentLessonKey, currentStageIdx));
+      } catch (_e) {}
+    }
+    loadStage(currentLessonKey, currentStageIdx);
   }
 
   Object.keys(LESSONS).sort().forEach((k) => {
@@ -351,50 +480,140 @@
     const nextKey = normalizeLessonKey(pickerEl.value);
     const url = new URL(window.location.href);
     url.searchParams.set("lesson", nextKey);
+    url.searchParams.delete("stage");
     window.history.replaceState(null, "", url.toString());
     loadStage(nextKey, 0);
   });
 
   function runCurrentCode() {
-    if (!worker) spawnWorker();
+    const hadInflightRun = Boolean(runWatchdogTimer) || Boolean(runBtn && runBtn.disabled);
+    clearRunWatchdog();
+    if (!worker || hadInflightRun) spawnWorker();
     runSeq += 1;
-    runBtn.classList.add("is-pressing");
+    const activeRunId = runSeq;
+    if (runBtn) {
+      runBtn.disabled = true;
+      runBtn.classList.add("is-pressing");
+    }
     if (runPressTimer) clearTimeout(runPressTimer);
     runPressTimer = setTimeout(() => {
-      runBtn.classList.remove("is-pressing");
+      if (runBtn) runBtn.classList.remove("is-pressing");
     }, 160);
     timingEl.classList.remove("is-ok", "is-err");
     outputEl.classList.remove("has-error", "flash-ok");
     outputEl.textContent = "Running Python 3.12...";
+    const expected = getCurrentExpectedStdout();
+    if (expected) {
+      updateChallengeBadge("pending", "Checking...");
+    }
+    runWatchdogTimer = setTimeout(() => {
+      runWatchdogTimer = null;
+      if (activeRunId !== runSeq) return;
+      runSeq += 1;
+      spawnWorker();
+      if (runBtn) runBtn.disabled = false;
+      timingEl.classList.remove("is-ok");
+      timingEl.classList.add("is-err");
+      timingEl.textContent = "\u2715 > 8.0s";
+      outputEl.classList.remove("flash-ok");
+      outputEl.classList.add("has-error");
+      outputEl.textContent = "[Execution Timed Out > 8.0s \u2014 Infinite loop stopped]";
+      if (expected) {
+        updateChallengeBadge("mismatch", "Timed Out");
+      }
+    }, WATCHDOG_TIMEOUT_MS);
     worker.postMessage({
       type: "run",
-      runId: runSeq,
+      runId: activeRunId,
       code: editorEl.value,
       stdin: stdinEl.value,
     });
   }
 
   runBtn.addEventListener("click", runCurrentCode);
-  ["input", "scroll", "click", "keyup", "focus"].forEach((evName) => {
+  editorEl.addEventListener("input", () => {
+    saveStageDraft();
+    syncEditorChrome();
+  });
+  ["scroll", "click", "keyup", "focus"].forEach((evName) => {
     editorEl.addEventListener(evName, syncEditorChrome);
   });
   editorEl.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
       e.preventDefault();
       runCurrentCode();
+      return;
+    }
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const val = String(editorEl.value || "");
+      const start = typeof editorEl.selectionStart === "number" ? editorEl.selectionStart : val.length;
+      const end = typeof editorEl.selectionEnd === "number" ? editorEl.selectionEnd : start;
+      let nextStart = start;
+      let nextEnd = end;
+      if (!e.shiftKey && start === end) {
+        editorEl.value = val.slice(0, start) + "    " + val.slice(end);
+        nextStart = start + 4;
+        nextEnd = start + 4;
+      } else {
+        const lineStart = val.lastIndexOf("\n", Math.max(0, start - 1)) + 1;
+        const blockCheckEnd = end > start && val[end - 1] === "\n" ? end - 1 : end;
+        const nextNl = val.indexOf("\n", blockCheckEnd);
+        const blockEnd = nextNl === -1 ? val.length : nextNl;
+        const lines = val.slice(lineStart, blockEnd).split("\n");
+        let firstDelta = 0;
+        let totalDelta = 0;
+        const updatedLines = lines.map((line, i) => {
+          if (!e.shiftKey) {
+            if (i === 0) firstDelta = 4;
+            totalDelta += 4;
+            return "    " + line;
+          }
+          const m = line.match(/^(?: {1,4}|\t)/);
+          const rm = m ? m[0].length : 0;
+          if (i === 0) firstDelta = -rm;
+          totalDelta -= rm;
+          return line.slice(rm);
+        });
+        editorEl.value = val.slice(0, lineStart) + updatedLines.join("\n") + val.slice(blockEnd);
+        nextStart = Math.max(lineStart, start + firstDelta);
+        nextEnd = Math.max(nextStart, end + totalDelta);
+      }
+      if (typeof editorEl.setSelectionRange === "function") {
+        editorEl.setSelectionRange(nextStart, nextEnd);
+      } else {
+        editorEl.selectionStart = nextStart;
+        editorEl.selectionEnd = nextEnd;
+      }
+      saveStageDraft();
+      syncEditorChrome();
     }
   });
 
   stopBtn.addEventListener("click", () => {
+    clearRunWatchdog();
     runSeq += 1;
     spawnWorker();
+    if (runBtn) runBtn.disabled = false;
     outputEl.classList.add("has-error");
     outputEl.textContent = "[Stopped] Worker terminated cleanly and reset to a fresh Python 3.12 runtime.";
   });
 
-  resetBtn.addEventListener("click", () => {
-    loadStage(currentLessonKey, currentStageIdx);
-  });
+  if (resetBtn) {
+    resetBtn.addEventListener("click", resetCurrentStage);
+  }
+  if (resetStageBtn) {
+    resetStageBtn.addEventListener("click", resetCurrentStage);
+  }
+  if (quizToggleBtn && quizBannerEl) {
+    quizToggleBtn.addEventListener("click", () => {
+      const nextCollapsed = !quizBannerEl.classList.contains("collapsed");
+      quizBannerEl.classList.toggle("collapsed", nextCollapsed);
+      if (typeof quizToggleBtn.setAttribute === "function") {
+        quizToggleBtn.setAttribute("aria-expanded", nextCollapsed ? "false" : "true");
+      }
+    });
+  }
 
   if (docsBtn && docsDrawer) {
     docsBtn.addEventListener("click", () => {

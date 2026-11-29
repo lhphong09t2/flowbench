@@ -60,12 +60,14 @@ self.onmessage = async (event) => {
   const outState = { lines: [], chars: 0, truncated: false };
   const errState = { lines: [], chars: 0, truncated: false };
   const t0 = performance.now();
+  let pyStdin = null;
 
   try {
     const py = await ensurePyodide();
     py.setStdout({ batched: (line) => appendCapped(outState, line) });
     py.setStderr({ batched: (line) => appendCapped(errState, line) });
-    py.globals.set("__fb_stdin_lines", py.toPy(stdinLines));
+    pyStdin = py.toPy(stdinLines);
+    py.globals.set("__fb_stdin_lines", pyStdin);
     py.globals.set("__fb_user_code", code);
 
     await py.runPythonAsync(`
@@ -111,5 +113,12 @@ finally:
       stdout: outState.lines.join("\n"),
       stderr: errCombined.slice(0, MAX_OUTPUT_CHARS),
     });
+  } finally {
+    if (pyStdin && typeof pyStdin.destroy === "function") {
+      try {
+        pyStdin.destroy();
+      } catch (_e) {}
+      pyStdin = null;
+    }
   }
 };

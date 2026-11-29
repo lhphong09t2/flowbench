@@ -76,12 +76,70 @@ window.FLOWBENCH_LESSONS = Object.freeze({
     "quizPrompt": "Quick prediction: if score = 92 and you put `if score >= 60:` BEFORE `elif score >= 90:`, which grade gets printed?",
     "exercise": "Build a SaaS Plan & Tax Router using if/elif/else for discount tiers and match-case for region tax codes ('US', 'EU', 'VN', and fallback '_').",
     "expectedStdout": "VIP:10%:False PLUS:0%:False",
+    "docsRef": [
+      {
+        "sig": "if cond: / elif cond: / else:",
+        "note": "Evaluates top-to-bottom and executes ONLY the first matching branch."
+      },
+      {
+        "sig": "and / or / not + explicit ( ... )",
+        "note": "Short-circuit boolean operators; never write `x == 'a' or 'b'` because non-empty strings are truthy."
+      },
+      {
+        "sig": "x is None vs bool(x)",
+        "note": "Distinguish missing None values from valid falsy numbers like 0 or 0.0."
+      },
+      {
+        "sig": "match subject: / case 'A' | 'B': / case _:",
+        "note": "Python 3.10+ structural pattern matching with OR patterns and '_' wildcard fallback."
+      }
+    ],
+    "sampleSource": {
+      "title": "Order & Webhook Routing Input",
+      "caption": "2 lines consumed by input() in Stage 5: order subtotal ($) and ISO region code ('US', 'CA', 'VN', or 'EU').",
+      "rawDisplay": "Order Checkout Payload\nSubtotal ($): 120.0\nRegion Code : VN",
+      "stdin": "120.0\nVN\n"
+    },
     "stages": [
       {
-        "id": "s1_starter",
-        "label": "Verified Lesson Code",
+        "id": "s1_if_else",
+        "label": "Stage 1: if / else Thresholds",
         "stdin": "",
-        "code": "def tier_and_tax(spend: float, region: str) -> str:\n    if spend >= 100 and spend > 0:\n        tier = 'VIP'\n    elif spend >= 50:\n        tier = 'PLUS'\n    else:\n        tier = 'STD'\n    match region:\n        case 'US' | 'CA':\n            rate = 8\n        case 'VN':\n            rate = 10\n        case _:\n            rate = 0\n    return f'{tier}:{rate}%:{bool(\"\")}'\n\nprint(tier_and_tax(120.0, 'VN'), tier_and_tax(60.0, 'OTHER'))\n"
+        "quizPrompt": "Before running: if order_total == 50.00, does `order_total >= 50` qualify for free shipping?",
+        "expectedStdout": "subtotal=$50.00 | shipping=$0.00 | status!=draft:True",
+        "code": "# Lesson 02 — Stage 1: Basic if / else Thresholds & Comparisons (==, !=, >=)\norder_total = 50.00\norder_status = 'paid'\n\nif order_total >= 50.0 and order_status != 'draft':\n    shipping_fee = 0.00\nelse:\n    shipping_fee = 7.50\n\nprint(f'subtotal=${order_total:.2f} | shipping=${shipping_fee:.2f} | status!=draft:{order_status != \"draft\"}')\n"
+      },
+      {
+        "id": "s2_elif_order",
+        "label": "Stage 2: Ordered if/elif/else",
+        "stdin": "",
+        "quizPrompt": "Quick prediction: if score = 92 and `if score >= 60:` comes BEFORE `elif score >= 90:`, which branch wins?",
+        "expectedStdout": "buggy(92)=C | fixed(92)=A | fixed(78)=B | fixed(55)=REVIEW",
+        "code": "# Lesson 02 — Stage 2: Why Branch Order Breaks Grading & Discount Rules\ndef grade_buggy(score: int) -> str:\n    if score >= 60:      # TRAP: 92 matches >= 60 first and skips >= 90!\n        return 'C'\n    elif score >= 90:\n        return 'A'\n    return 'REVIEW'\n\ndef grade_fixed(score: int) -> str:\n    if score >= 90:\n        return 'A'\n    elif score >= 75:\n        return 'B'\n    elif score >= 60:\n        return 'C'\n    else:\n        return 'REVIEW'\n\nprint(f'buggy(92)={grade_buggy(92)} | fixed(92)={grade_fixed(92)} | fixed(78)={grade_fixed(78)} | fixed(55)={grade_fixed(55)}')\n"
+      },
+      {
+        "id": "s3_guard_clauses",
+        "label": "Stage 3: Guard Clauses",
+        "stdin": "",
+        "quizPrompt": "Falsy check: why does `if balance:` reject a legitimate $0.00 balance, whereas `if balance is None:` catches only missing data?",
+        "expectedStdout": "ok:0.00 | blocked:suspended | missing:None | truthy_bug_fixed=False",
+        "code": "# Lesson 02 — Stage 3: Guard Clauses, Truthiness (0 vs None) & Parentheses\ndef approve_payout(balance: float | None, is_suspended: bool, plan: str) -> str:\n    if balance is None:\n        return 'missing:None'\n    if not (balance >= 0.0) or is_suspended:\n        return 'blocked:suspended'\n    # Explicit comparison avoids truthy trap (`plan == 'pro' or 'team'` is ALWAYS True!)\n    if (plan == 'pro' or plan == 'team') and balance >= 0.0:\n        return f'ok:{balance:.2f}'\n    return 'hold:starter'\n\nfree_trial = 'free'\nwrong_or_trap = (free_trial == 'pro' or free_trial == 'team')\nprint(approve_payout(0.0, False, 'pro'), approve_payout(40.0, True, 'pro'), approve_payout(None, False, 'pro'), f'truthy_bug_fixed={wrong_or_trap}', sep=' | ')\n"
+      },
+      {
+        "id": "s4_match_case",
+        "label": "Stage 4: match / case Router",
+        "stdin": "",
+        "quizPrompt": "Pattern matching: what does `case _:` handle when an unknown webhook event arrives?",
+        "expectedStdout": "FULFILL | ALERT_RETRY | IGNORE_LOG",
+        "code": "# Lesson 02 — Stage 4: Python 3.10+ match / case Webhook Router\ndef route_webhook(event_type: str) -> str:\n    match event_type:\n        case 'invoice.paid' | 'charge.succeeded':\n            return 'FULFILL'\n        case 'invoice.payment_failed':\n            return 'ALERT_RETRY'\n        case _:\n            return 'IGNORE_LOG'\n\nresults = [\n    route_webhook('invoice.paid'),\n    route_webhook('invoice.payment_failed'),\n    route_webhook('customer.created'),\n]\nprint(' | '.join(results))\n"
+      },
+      {
+        "id": "s5_invoice_calc",
+        "label": "Stage 5: Invoice & Shipping",
+        "stdin": "120.0\nVN\n",
+        "quizPrompt": "Challenge check: trace `tier_and_tax(120.0, 'VN')` and `tier_and_tax(60.0, 'OTHER')` before clicking Run.",
+        "expectedStdout": "VIP:10%:False PLUS:0%:False",
+        "code": "# Lesson 02 — Stage 5: Mini Invoice & Shipping Calculator (Curriculum Check)\n# Reads 2 lines from Test Inputs: order spend ($) and region code.\ndef tier_and_tax(spend: float, region: str) -> str:\n    if spend >= 100 and spend > 0:\n        tier = 'VIP'\n    elif spend >= 50:\n        tier = 'PLUS'\n    else:\n        tier = 'STD'\n    match region:\n        case 'US' | 'CA':\n            rate = 8\n        case 'VN':\n            rate = 10\n        case _:\n            rate = 0\n    return f'{tier}:{rate}%:{bool(\"\")}'\n\nuser_spend = float(input().strip())\nuser_region = input().strip()\nprint(tier_and_tax(user_spend, user_region), tier_and_tax(60.0, 'OTHER'))\n"
       }
     ]
   },

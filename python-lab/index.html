@@ -61,11 +61,28 @@
     </div>
   </nav>
 
+  <section id="lesson-context-bar" class="lesson-context-bar" aria-label="Module, Quiz Check, and Challenge Status">
+    <div class="lesson-meta-row">
+      <span id="module-title-badge" class="module-badge">Module 1</span>
+      <div class="lesson-meta-actions">
+        <button id="quiz-toggle-btn" class="quiz-pill-btn" type="button" aria-expanded="true" aria-controls="quiz-prompt-banner">Prediction Quiz</button>
+        <span id="challenge-status-badge" class="challenge-badge is-pending" aria-live="polite">Target Output Check</span>
+      </div>
+    </div>
+    <div id="quiz-prompt-banner" class="quiz-banner">
+      <strong class="quiz-label">Quick Check:</strong>
+      <span id="quiz-prompt-text"></span>
+    </div>
+  </section>
+
   <main class="workspace">
     <section class="pane" aria-label="Python Code Editor">
       <div class="pane-header">
         <span class="pane-title" id="editor-filename">lesson_01.py</span>
-        <span>Python 3.12 Standard Library</span>
+        <div class="pane-header-meta">
+          <span>Python 3.12 Standard Library</span>
+          <button id="reset-stage-btn" class="btn-mini" type="button" title="Reset current stage code to starter">Reset</button>
+        </div>
       </div>
       <div class="editor-shell">
         <div id="active-line-bar" class="active-line-bar" aria-hidden="true"></div>
@@ -99,6 +116,16 @@
       <aside class="guide-card" id="lesson-guide"></aside>
     </div>
   </main>
+
+  <footer class="ecosystem-footer" aria-label="FlowBench Ecosystem">
+    <span class="eco-label">FlowBench Ecosystem</span>
+    <nav class="eco-links" aria-label="FlowBench Products and Playlist">
+      <a href="https://www.youtube.com/playlist?list=PLChvkbodupV0" target="_blank" rel="noopener noreferrer">YouTube Playlist</a>
+      <a href="https://lhphong09t2.github.io/clipwell/" target="_blank" rel="noopener noreferrer">Clipwell (Free Extension)</a>
+      <a href="https://lhphong09t2.github.io/sessionmd/" target="_blank" rel="noopener noreferrer">SessionMD (Free Tab Vault)</a>
+      <a href="https://lhphong09t2.github.io/flowbench/" target="_blank" rel="noopener noreferrer">FlowBench Studio (B2B Async Sprints)</a>
+    </nav>
+  </footer>
 
   <script src="./lessons.js"></script>
   <script src="./app.js"></script>
