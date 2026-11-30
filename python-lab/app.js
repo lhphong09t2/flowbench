@@ -5,9 +5,13 @@
   const WATCHDOG_TIMEOUT_MS = 8000;
   const DRAFT_STORAGE_PREFIX = "flowbench_weblab_draft_v1:";
   const params = new URLSearchParams(window.location.search);
-  const isDeterministicMode = params.get("capture") === "1" || params.get("clean") === "1";
-  if (params.get("capture") === "1" && document.body && document.body.classList) {
+  const isCinemaMode = params.get("cinema") === "1";
+  const isDeterministicMode = params.get("capture") === "1" || params.get("clean") === "1" || isCinemaMode;
+  if ((params.get("capture") === "1" || isCinemaMode) && document.body && document.body.classList) {
     document.body.classList.add("capture-mode");
+  }
+  if (isCinemaMode && document.body && document.body.classList) {
+    document.body.classList.add("cinema-mode");
   }
   if (params.get("aspect") === "9x16" && document.body && document.body.classList) {
     document.body.classList.add("portrait-9x16");
