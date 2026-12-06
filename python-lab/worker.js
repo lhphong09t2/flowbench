@@ -38,6 +38,54 @@ function appendCapped(state, line) {
   state.chars += s.length + 1;
 }
 
+function isInternalRuntimeFrame(filePath) {
+  const fp = String(filePath || "").trim();
+  return /^(?:\/lib\/python\d+\.zip\/|<exec>|<frozen )/i.test(fp) || fp.includes("_pyodide/");
+}
+
+function formatPythonError(rawErrText) {
+  const text = String(rawErrText || "").replace(/\r\n/g, "\n");
+  if (!text.includes('File "')) return text;
+  const lines = text.split("\n");
+  const blocks = [];
+  let hasUserFrame = false;
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    const m = line.match(/^(\s+)File "([^"]+)", line \d+/);
+    if (m) {
+      const baseIndent = m[1].length;
+      const filePath = m[2];
+      const internal = isInternalRuntimeFrame(filePath);
+      if (!internal) hasUserFrame = true;
+      const chunk = [line];
+      i += 1;
+      while (i < lines.length) {
+        const next = lines[i];
+        if (/^\s+File "[^"]+", line \d+/.test(next)) break;
+        const lead = next.match(/^(\s*)/)[1].length;
+        if (next.trim() !== "" && lead > baseIndent) {
+          chunk.push(next);
+          i += 1;
+        } else {
+          break;
+        }
+      }
+      blocks.push({ kind: "frame", internal, lines: chunk });
+    } else {
+      blocks.push({ kind: "other", internal: false, lines: [line] });
+      i += 1;
+    }
+  }
+  if (!hasUserFrame) return text;
+  const out = [];
+  for (const blk of blocks) {
+    if (blk.kind === "frame" && blk.internal) continue;
+    out.push(...blk.lines);
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 self.onmessage = async (event) => {
   const msg = event.data || {};
   if (msg.type === "warmup") {
@@ -103,7 +151,8 @@ finally:
     });
   } catch (err) {
     const elapsedMs = Math.round(performance.now() - t0);
-    const errText = String(err && err.message ? err.message : err);
+    const rawErrText = String(err && err.message ? err.message : err);
+    const errText = formatPythonError(rawErrText);
     const errCombined = errState.lines.length ? errState.lines.join("\n") + "\n" + errText : errText;
     self.postMessage({
       type: "result",

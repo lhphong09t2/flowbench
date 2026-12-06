@@ -188,7 +188,7 @@ window.FLOWBENCH_LESSONS = Object.freeze({
     "moduleTitle": "Module 1: Core Python Foundations (Zero to Confident)",
     "title": "Python Course #5: Dictionaries, Sets & Instant O(1) Deduplication",
     "analogy": "Searching a list is walking down every hotel hallway knocking on doors; a dictionary or set is handing the front desk a room key to jump straight to the exact door in O(1) time.",
-    "quizPrompt": "Quick check: what does `{}` create in Python — an empty set or an empty dictionary?",
+    "quizPrompt": "What does `{}` create in Python — an empty set or an empty dictionary?",
     "exercise": "Given two signup lists and an opt-out list, normalize emails to lowercase, remove opt-outs via set subtraction, and count domain frequencies with `Counter`.",
     "expectedStdout": "['alice@co.com', 'dan@io.dev']|1|free|1",
     "stages": [

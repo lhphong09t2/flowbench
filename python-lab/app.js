@@ -6,9 +6,17 @@
   const DRAFT_STORAGE_PREFIX = "flowbench_weblab_draft_v1:";
   const params = new URLSearchParams(window.location.search);
   const isCinemaMode = params.get("cinema") === "1";
-  const isDeterministicMode = params.get("capture") === "1" || params.get("clean") === "1" || isCinemaMode;
+  const isCleanMode = params.get("clean") === "1";
+  const isDemoMode = params.get("demoMode") === "1";
+  const epParamRaw = String(params.get("ep") || "").trim();
+  const displayEpNum = /^(?:0?[1-9]|[1-9][0-9])$/.test(epParamRaw) ? parseInt(epParamRaw, 10) : null;
+  const displayEpKey = displayEpNum !== null ? (displayEpNum < 10 ? "0" + displayEpNum : String(displayEpNum)) : null;
+  const isDeterministicMode = params.get("capture") === "1" || isCleanMode || isCinemaMode;
   if ((params.get("capture") === "1" || isCinemaMode) && document.body && document.body.classList) {
     document.body.classList.add("capture-mode");
+  }
+  if (isCleanMode && document.body && document.body.classList) {
+    document.body.classList.add("clean-mode");
   }
   if (isCinemaMode && document.body && document.body.classList) {
     document.body.classList.add("cinema-mode");
@@ -109,6 +117,8 @@
   const copySampleBtn = document.getElementById("copy-sample-stdin-btn");
   const vscodeBtn = document.getElementById("toggle-vscode-btn");
   const vscodeDrawer = document.getElementById("vscode-drawer");
+  const vscodeLessonFileEl = document.getElementById("vscode-lesson-file");
+  const vscodeLessonCmdEl = document.getElementById("vscode-lesson-cmd");
 
   const CODE_DOC_RULES = [
     { re: /\binput\s*\(/, sig: "input(prompt) -> str", note: "Always returns text — wrap in int() or float() for math." },
@@ -172,6 +182,9 @@
 
   function updateChallengeBadge(state, label) {
     if (!challengeBadgeEl) return;
+    if (isDemoMode && (state === "pending" || state === "mismatch")) {
+      state = "hidden";
+    }
     challengeBadgeEl.classList.remove("is-hidden", "is-pending", "is-passed", "is-mismatch");
     if (state === "hidden") {
       challengeBadgeEl.classList.add("is-hidden");
@@ -198,12 +211,27 @@
     } catch (_e) {}
   }
 
+  function fitEditorCodeDensity() {
+    if (!isDeterministicMode || !editorEl || !document.body || !document.body.classList) return;
+    document.body.classList.remove("code-compact-sm", "code-compact-xs");
+    if (typeof editorEl.clientWidth !== "number" || editorEl.clientWidth <= 0) return;
+    if (typeof editorEl.scrollWidth !== "number") return;
+    if (editorEl.scrollWidth > editorEl.clientWidth + 2) {
+      document.body.classList.add("code-compact-sm");
+      if (editorEl.scrollWidth > editorEl.clientWidth + 2) {
+        document.body.classList.remove("code-compact-sm");
+        document.body.classList.add("code-compact-xs");
+      }
+    }
+  }
+
   function syncEditorChrome() {
     if (!editorEl) return;
     const val = String(editorEl.value || "");
     if (val !== lastHighlightedSrc) {
       lastHighlightedSrc = val;
       renderSyntaxHighlight(val);
+      fitEditorCodeDensity();
     }
     const lineCount = Math.max(1, val.split("\n").length);
     if (gutterEl) {
@@ -369,16 +397,36 @@
     }
   }
 
+  function appendInlineCodeText(parent, text) {
+    if (!parent) return;
+    const raw = String(text || "");
+    let cursor = 0;
+    const re = /`([^`]+)`/g;
+    let m;
+    while ((m = re.exec(raw)) !== null) {
+      if (m.index > cursor) {
+        parent.appendChild(document.createTextNode(raw.slice(cursor, m.index)));
+      }
+      const codeEl = document.createElement("code");
+      codeEl.textContent = m[1];
+      parent.appendChild(codeEl);
+      cursor = m.index + m[0].length;
+    }
+    if (cursor < raw.length) {
+      parent.appendChild(document.createTextNode(raw.slice(cursor)));
+    }
+  }
+
   function renderGuide(lesson) {
     guideEl.textContent = "";
     const b1 = document.createElement("strong");
     b1.textContent = "Mental Model: ";
     const s1 = document.createElement("span");
-    s1.textContent = lesson.analogy + "  ";
+    appendInlineCodeText(s1, String(lesson.analogy || "") + "  ");
     const b2 = document.createElement("strong");
     b2.textContent = "Practice Goal: ";
     const s2 = document.createElement("span");
-    s2.textContent = lesson.exercise;
+    appendInlineCodeText(s2, String(lesson.exercise || ""));
     guideEl.append(b1, s1, b2, s2);
   }
 
@@ -386,9 +434,11 @@
     if (moduleTitleEl) {
       moduleTitleEl.textContent = String(lesson.moduleTitle || ("Lesson " + currentLessonKey));
     }
-    const quizText = String((stage && stage.quizPrompt) || lesson.quizPrompt || "").trim();
+    const rawQuizText = String((stage && stage.quizPrompt) || lesson.quizPrompt || "").trim();
+    const quizText = rawQuizText.replace(/^quick\s+check\s*:\s*/i, "").trim();
     if (quizPromptTextEl) {
-      quizPromptTextEl.textContent = quizText;
+      quizPromptTextEl.textContent = "";
+      appendInlineCodeText(quizPromptTextEl, quizText);
     }
     if (quizBannerEl && quizToggleBtn) {
       const startCollapsed = isDeterministicMode || params.get("aspect") === "9x16" || !quizText;
@@ -406,6 +456,21 @@
     }
   }
 
+  const initialLesson = normalizeLessonKey(params.get("lesson"));
+
+  function formatPickerTitle(lessonKey, rawTitle) {
+    const base = String(rawTitle || "").replace(/`/g, "");
+    if (displayEpNum !== null && lessonKey === initialLesson) {
+      return base.replace(/^Python Course #\d+:/, "Python Course #" + displayEpNum + ":");
+    }
+    return base;
+  }
+
+  function getDisplayFilename(lessonKey) {
+    const suffix = displayEpKey && lessonKey === initialLesson ? displayEpKey : lessonKey;
+    return "lesson_" + suffix + ".py";
+  }
+
   function loadStage(lessonKey, stageIdx) {
     const lesson = LESSONS[lessonKey];
     if (!lesson) return;
@@ -421,7 +486,10 @@
     currentLessonKey = lessonKey;
     currentStageIdx = idx;
     const st = stages[idx];
-    filenameEl.textContent = "lesson_" + lessonKey + ".py";
+    const displayFilename = getDisplayFilename(lessonKey);
+    filenameEl.textContent = displayFilename;
+    if (vscodeLessonFileEl) vscodeLessonFileEl.textContent = displayFilename;
+    if (vscodeLessonCmdEl) vscodeLessonCmdEl.textContent = "python3 " + displayFilename;
     let restoredCode = null;
     if (!isDeterministicMode && typeof window.localStorage !== "undefined") {
       try {
@@ -464,11 +532,10 @@
   Object.keys(LESSONS).sort().forEach((k) => {
     const opt = document.createElement("option");
     opt.value = k;
-    opt.textContent = LESSONS[k].title;
+    opt.textContent = formatPickerTitle(k, LESSONS[k].title);
     pickerEl.appendChild(opt);
   });
 
-  const initialLesson = normalizeLessonKey(params.get("lesson"));
   const rawStageParam = String(params.get("stage") || "").trim();
   const initialStages = (LESSONS[initialLesson] && LESSONS[initialLesson].stages) || [];
   const namedStageIdx = rawStageParam ? initialStages.findIndex((s) => s.id === rawStageParam) : -1;
@@ -649,6 +716,21 @@
 
   if (params.get("setup") === "1") {
     vscodeDrawer.classList.add("open");
+  }
+
+  if (isDeterministicMode) {
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener("resize", () => {
+        fitEditorCodeDensity();
+        syncEditorChrome();
+      });
+    }
+    if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+      document.fonts.ready.then(() => {
+        fitEditorCodeDensity();
+        syncEditorChrome();
+      });
+    }
   }
 
   if (params.get("autorun") === "1") {
