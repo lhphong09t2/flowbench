@@ -1,0 +1,49 @@
+{
+  "name": "n8n MCP Webhook HMAC-SHA256 & 5m Replay Guard",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "agent-ops",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "MCP Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require(\"crypto\");\nconst sig = String($json.headers[\"x-signature\"] || \"\").trim();\nconst ts = Number($json.headers[\"x-timestamp\"] || 0);\nif (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > 300) {\n  throw Error(\"401 EXPIRED\");\n}\nconst expected = crypto\n  .createHmac(\"sha256\", process.env.N8N_MCP_SECRET || \"\")\n  .update(`${ts}.${JSON.stringify($json.body)}`)\n  .digest(\"hex\");\nconst a = Buffer.from(sig, \"utf8\");\nconst b = Buffer.from(expected, \"utf8\");\nif (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {\n  throw Error(\"401 INVALID SIGNATURE\");\n}\nreturn [{ json: { verified: true, payload: $json.body } }];"
+      },
+      "id": "hmac-guard-code",
+      "name": "HMAC-SHA256 & Replay Guard",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    }
+  ],
+  "connections": {
+    "MCP Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "HMAC-SHA256 & Replay Guard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "source": "FlowBench Lab Free Templates (https://lhphong09t2.github.io/flowbench/templates/n8n-hmac-guard/)"
+  }
+}

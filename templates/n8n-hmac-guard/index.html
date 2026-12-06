@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Free n8n MCP Webhook HMAC-SHA256 Guard Template — FlowBench Lab</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0b1120;
+      color: #e2e8f0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+      overflow-x: hidden;
+    }
+    .container {
+      max-width: 1020px;
+      margin: 0 auto;
+      padding: 28px 24px 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .hero {
+      background: #111827;
+      border: 2px solid #1e293b;
+      border-radius: 16px;
+      padding: 24px 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      background: rgba(16, 185, 129, 0.2);
+      border: 1.5px solid #10b981;
+      color: #a7f3d0;
+    }
+    .nav-links {
+      display: flex;
+      gap: 16px;
+      font-size: 15px;
+    }
+    a { color: #38bdf8; text-decoration: none; font-weight: 600; }
+    a:hover { text-decoration: underline; }
+    h1 {
+      font-size: 30px;
+      font-weight: 800;
+      color: #f8fafc;
+      letter-spacing: -0.02em;
+    }
+    .lead { font-size: 17px; color: #cbd5e1; }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 6px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px 20px;
+      border-radius: 10px;
+      font-size: 16px;
+      font-weight: 700;
+      border: 2px solid #38bdf8;
+      background: #0284c7;
+      color: #f8fafc;
+      cursor: pointer;
+    }
+    .btn-secondary {
+      border-color: #10b981;
+      background: #065f46;
+      color: #ecfdf5;
+    }
+    .card {
+      background: #0f172a;
+      border: 2px solid #1e293b;
+      border-radius: 14px;
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card-title {
+      font-size: 15px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #94a3b8;
+    }
+    pre {
+      font-family: "JetBrains Mono", "Fira Code", monospace;
+      font-size: 15.5px;
+      line-height: 1.48;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: #f1f5f9;
+      background: #020617;
+      padding: 16px;
+      border-radius: 10px;
+      border: 1px solid #1e293b;
+    }
+    .note {
+      font-size: 15px;
+      color: #94a3b8;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <section class="hero">
+      <div class="badge-row">
+        <span class="badge">FREE TEMPLATE — N8N + MCP SECURITY</span>
+        <nav class="nav-links">
+          <a href="/flowbench/python-lab/">Python Web Lab</a>
+          <a href="/flowbench/">FlowBench Home</a>
+        </nav>
+      </div>
+      <h1>n8n MCP Webhook HMAC-SHA256 &amp; Replay Guard</h1>
+      <p class="lead">Block forged unsigned webhook calls before they trigger AI agents or MCP tools. Includes buffer-length pre-check before crypto.timingSafeEqual so invalid requests return HTTP 401 instead of crashing.</p>
+      <div class="actions">
+        <button id="copy-code-btn" class="btn" type="button">Copy n8n Code Node</button>
+        <a class="btn btn-secondary" href="./n8n-hmac-webhook-guard.json" download="n8n-hmac-webhook-guard.json">Download Workflow JSON</a>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-title">n8n Code Node — Timing-Safe HMAC + 300s Timestamp Window</div>
+      <pre id="code-snippet">const crypto = require("crypto");
+const sig = String($json.headers["x-signature"] || "").trim();
+const ts = Number($json.headers["x-timestamp"] || 0);
+if (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > 300) {
+  throw Error("401 EXPIRED");
+}
+const expected = crypto
+  .createHmac("sha256", process.env.N8N_MCP_SECRET || "")
+  .update(`${ts}.${JSON.stringify($json.body)}`)
+  .digest("hex");
+const a = Buffer.from(sig, "utf8");
+const b = Buffer.from(expected, "utf8");
+if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+  throw Error("401 INVALID SIGNATURE");
+}
+return [{ json: { verified: true, payload: $json.body } }];</pre>
+      <p class="note">Set N8N_MCP_SECRET in your n8n environment variables, then sign requests over ts + "." + JSON.stringify(body).</p>
+    </section>
+
+    <section class="card">
+      <div class="card-title">Quick Verification Commands (Forged vs Signed)</div>
+      <pre># 1. Unsigned request -> fails safely with HTTP 401 (no RangeError)
+curl -X POST https://your-n8n-host/webhook/agent-ops \
+  -H "Content-Type: application/json" \
+  -d '{"tool":"sync_ticket","id":"INC-402"}'
+
+# 2. Signed MCP request -> passes HMAC + 5-minute window
+# Compute HMAC-SHA256 hex digest over "${TS}.${BODY}" with N8N_MCP_SECRET
+curl -X POST https://your-n8n-host/webhook/agent-ops \
+  -H "X-Timestamp: ${TS}" \
+  -H "X-Signature: ${SIG}" \
+  -d '{"tool":"sync_ticket","id":"INC-402"}'</pre>
+    </section>
+  </main>
+
+  <script>
+    const copyBtn = document.getElementById("copy-code-btn");
+    const snippetEl = document.getElementById("code-snippet");
+    if (copyBtn && snippetEl) {
+      copyBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(snippetEl.textContent || "");
+          copyBtn.textContent = "Copied!";
+          setTimeout(() => { copyBtn.textContent = "Copy n8n Code Node"; }, 1800);
+        } catch (_e) {}
+      });
+    }
+  </script>
+</body>
+</html>
